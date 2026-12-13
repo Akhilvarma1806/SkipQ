@@ -17,12 +17,15 @@ get a token and see their position. Staff call, complete or skip tokens.
 - Never write passwords or secrets into files. Use environment variables.
 - Database changes go in new Flyway files. Never edit V1__init.sql.
 - Don't change files outside the current task.
+- After each completed feature, update README.md (features, APIs,
+  setup steps) and Progress in AGENTS.md. Only document what already
+  works. Never include real passwords or secrets.
 
 ## Progress
 - [x] Frontend and backend created and pushed to GitHub
 - [x] PostgreSQL connected, V1__init.sql applied
-- [ ] Temporary SecurityConfig
-- [ ] Entities and repositories
+- [x] Temporary SecurityConfig
+- [x] Entities and repositories
 - [ ] Register, login and JWT
 - [ ] CI pipeline
 - [ ] Join queue and token status
