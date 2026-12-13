@@ -1,22 +1,30 @@
 package com.akhil.skipq;
 
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.CreateServiceRequest;
 import com.akhil.skipq.dto.ServiceQueueResponse;
+import com.akhil.skipq.dto.ServiceResponse;
 import com.akhil.skipq.dto.TokenResponse;
+import com.akhil.skipq.dto.UpdateServiceRequest;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.ServiceCounter;
 import com.akhil.skipq.entity.Token;
 import com.akhil.skipq.entity.TokenStatus;
 import com.akhil.skipq.entity.User;
+import com.akhil.skipq.exception.ActiveServiceTokensException;
+import com.akhil.skipq.exception.DuplicateServiceNameException;
 import com.akhil.skipq.exception.InvalidTokenStateException;
+import com.akhil.skipq.exception.ResourceNotFoundException;
 import com.akhil.skipq.repository.ServiceCounterRepository;
 import com.akhil.skipq.repository.TokenRepository;
 import com.akhil.skipq.repository.UserRepository;
+import com.akhil.skipq.service.ServiceCounterService;
 import com.akhil.skipq.service.TokenService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +50,9 @@ class StaffActionsPostgresIntegrationTest {
 
     @Autowired
     private TokenService tokenService;
+
+    @Autowired
+    private ServiceCounterService serviceCounterService;
 
     @Autowired
     private ServiceCounterRepository serviceCounterRepository;
@@ -182,6 +193,54 @@ class StaffActionsPostgresIntegrationTest {
         assertEquals(TokenStatus.SKIPPED, persisted.getStatus());
         assertNotNull(persisted.getCalledAt());
         assertNotNull(persisted.getCompletedAt());
+    }
+
+    @Test
+    void createServiceEnforcesCaseInsensitiveUniquenessInPostgres() {
+        String uniqueName = "Clinic-" + UUID.randomUUID();
+        ServiceResponse created = serviceCounterService.createService(new CreateServiceRequest(uniqueName, 12));
+        createdServiceId = created.id();
+
+        ServiceCounter stored = serviceCounterRepository.findById(createdServiceId).orElseThrow();
+        assertEquals(0, stored.getLastTokenNumber());
+
+        assertThrows(DuplicateServiceNameException.class,
+                () -> serviceCounterService.createService(new CreateServiceRequest(uniqueName.toLowerCase(), 15)));
+
+        ServiceCounter duplicate = new ServiceCounter();
+        duplicate.setName(uniqueName.toUpperCase());
+        duplicate.setAvgMinutes(15);
+        duplicate.setLastTokenNumber(0);
+        assertThrows(DataIntegrityViolationException.class, () -> serviceCounterRepository.saveAndFlush(duplicate));
+    }
+
+    @Test
+    void updateAndSoftDeleteServiceEnforcesActiveTokensAndHidesInactiveInPostgres() {
+        String name = "Dental-" + UUID.randomUUID();
+        ServiceResponse created = serviceCounterService.createService(new CreateServiceRequest(name, 15));
+        createdServiceId = created.id();
+
+        ServiceResponse updated = serviceCounterService.updateService(
+                createdServiceId, new UpdateServiceRequest(name + "-Updated", 20));
+        assertEquals(name + "-Updated", updated.name());
+        assertEquals(20, updated.avgMinutes());
+
+        User user = saveCustomer("del-" + UUID.randomUUID() + "@example.com");
+        createdUserIds = List.of(user.getId());
+
+        TokenResponse token = tokenService.joinQueue(user.getId(), createdServiceId);
+        assertThrows(ActiveServiceTokensException.class, () -> serviceCounterService.deleteService(createdServiceId));
+
+        tokenService.callNext(createdServiceId);
+        assertThrows(ActiveServiceTokensException.class, () -> serviceCounterService.deleteService(createdServiceId));
+
+        tokenService.updateTokenStatus(token.id(), TokenStatus.COMPLETED);
+        serviceCounterService.deleteService(createdServiceId);
+
+        assertFalse(serviceCounterRepository.findById(createdServiceId).orElseThrow().isActive());
+        assertTrue(serviceCounterService.listServices().stream().noneMatch(s -> s.id().equals(createdServiceId)));
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.joinQueue(user.getId(), createdServiceId));
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.callNext(createdServiceId));
     }
 
     private User saveCustomer(String email) {

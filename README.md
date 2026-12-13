@@ -8,15 +8,15 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 - **CI**: GitHub Actions (`.github/workflows/ci.yml`)
 
 ## Working Features
-- PostgreSQL connection with Flyway migration (`V1__init.sql`) creating `users`, `service_counter`, and `token` tables (seeded with `General Consultation` and `Billing` counters)
+- PostgreSQL connection with Flyway migrations (`V1__init.sql` creating `users`, `service_counter`, and `token`; `V2__unique_service_name.sql` enforcing case-insensitive unique service names; `V3__service_active.sql` adding `active` for soft deletes)
 - JPA entities (`User`, `ServiceCounter`, `Token`) and Spring Data JPA repositories
 - Stateless Spring Security with HS256 JWT authentication and role-based rules (`STAFF` required for staff actions, `/api/auth/register` and `/api/auth/login` are public, all other routes require authentication)
 - User registration (`POST /api/auth/register`) with input validation, duplicate email rejection, BCrypt hashing, and automatic `CUSTOMER` role assignment
 - User login (`POST /api/auth/login`) issuing a 1-hour HS256 JWT containing user ID and role
 - Service listing (`GET /api/services`), queue joining (`POST /api/tokens` with row locking, user ID from JWT, and duplicate active-token rejection), and owner-only token status with wait estimate (`GET /api/tokens/{id}`)
-- Staff queue actions (`GET /api/services/{id}/queue`, `POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
+- Staff queue and service management (`POST /api/services`, `PUT /api/services/{id}`, `DELETE /api/services/{id}` soft delete, `GET /api/services/{id}/queue`, `POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
 - Mobile-friendly customer React UI (`/`, `/register`, `/login`, `/join/:serviceId`, `/token/:id`) with Vite `/api` proxy to `http://localhost:8083`, `sessionStorage` Bearer JWT, `401` return-to-page redirect, `409` duplicate-queue message, and 5-second token polling
-- Staff dashboard UI (`/staff`, restricted to `STAFF`, with automatic staff redirect on login, service selector, Call Next / Complete / Skip actions, 5-second queue polling, and a `/join/:serviceId` QR code via `qrcode.react`)
+- Staff dashboard UI (`/staff`, restricted to `STAFF`, with automatic staff redirect on login, service selector, Add/Edit/Delete service controls, Call Next / Complete / Skip actions, 5-second queue polling, and a `/join/:serviceId` QR code via `qrcode.react`)
 - GitHub Actions CI pipeline for backend verification and frontend build
 
 ## Planned Features
@@ -27,7 +27,10 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new `CUSTOMER` (`name`, `email`, `password`) |
 | `POST` | `/api/auth/login` | Public | Authenticate (`email`, `password`) and return a 1-hour Bearer JWT |
-| `GET` | `/api/services` | Authenticated | List available service counters |
+| `GET` | `/api/services` | Authenticated | List active service counters |
+| `POST` | `/api/services` | `STAFF` | Create a new service counter (`name`, `avgMinutes` `1-240`; `409` on duplicate name) |
+| `PUT` | `/api/services/{id}` | `STAFF` | Update an active service's `name` and `avgMinutes` (`1-240`; `409` on duplicate name) |
+| `DELETE` | `/api/services/{id}` | `STAFF` | Soft-delete a service (`409` if it has `WAITING` or `SERVING` tokens) |
 | `POST` | `/api/tokens` | Authenticated | Join a service queue (`serviceId`), issuing a `WAITING` token |
 | `GET` | `/api/tokens/{id}` | Owner only | View token number, status, people ahead, and estimated wait |
 | `GET` | `/api/services/{id}/queue` | `STAFF` | View current `SERVING` tokens and `WAITING` count for a service |
@@ -41,7 +44,7 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 - `JWT_SECRET` — Secret key for HS256 JWT signing/verification (minimum 32 bytes / 256 bits)
 
 ### Steps
-1. **Database**: Start PostgreSQL on `localhost:5432` and create a database named `skipq`. Flyway automatically applies `backend/src/main/resources/db/migration/V1__init.sql` on startup.
+1. **Database**: Start PostgreSQL on `localhost:5432` and create a database named `skipq`. Flyway automatically applies migrations (`V1__init.sql`, `V2__unique_service_name.sql`, `V3__service_active.sql`) on startup.
 2. **Backend**: Export `DB_PASSWORD` and `JWT_SECRET`, then run from `backend/`:
    ```bash
    ./mvnw spring-boot:run

@@ -38,6 +38,7 @@ public class TokenService {
     @Transactional
     public TokenResponse joinQueue(Long userId, Long serviceId) {
         ServiceCounter serviceCounter = serviceCounterRepository.findByIdForUpdate(serviceId)
+                .filter(ServiceCounter::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException("Service not found"));
 
         if (tokenRepository.existsByUserIdAndServiceCounterIdAndStatusIn(userId, serviceId, ACTIVE_STATUSES)) {
@@ -81,6 +82,7 @@ public class TokenService {
     @Transactional
     public CallNextResponse callNext(Long serviceId) {
         serviceCounterRepository.findByIdForUpdate(serviceId)
+                .filter(ServiceCounter::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException("Service not found"));
 
         if (tokenRepository.existsByServiceCounterIdAndStatus(serviceId, TokenStatus.SERVING)) {
@@ -122,6 +124,7 @@ public class TokenService {
     @Transactional(readOnly = true)
     public ServiceQueueResponse getServiceQueue(Long serviceId) {
         ServiceCounter serviceCounter = serviceCounterRepository.findById(serviceId)
+                .filter(ServiceCounter::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException("Service not found"));
 
         List<TokenResponse> servingTokens = tokenRepository

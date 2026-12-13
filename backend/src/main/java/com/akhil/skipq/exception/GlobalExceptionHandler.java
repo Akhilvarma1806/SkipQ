@@ -17,7 +17,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
             DuplicateEmailException.class,
+            DuplicateServiceNameException.class,
             ActiveTokenExistsException.class,
+            ActiveServiceTokensException.class,
             InvalidTokenStateException.class
     })
     public ResponseEntity<Map<String, Object>> handleConflict(RuntimeException ex) {

@@ -36,7 +36,8 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <Link className="brand" to="/">
-          SkipQ
+          <span className="brand-ticket" aria-hidden="true">Q</span>
+          <span>SkipQ</span>
         </Link>
         <nav className="nav-actions">
           {user ? (

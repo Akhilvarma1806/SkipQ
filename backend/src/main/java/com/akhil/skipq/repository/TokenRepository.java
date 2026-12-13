@@ -21,6 +21,11 @@ public interface TokenRepository extends JpaRepository<Token, Long> {
             Collection<TokenStatus> statuses
     );
 
+    boolean existsByServiceCounterIdAndStatusIn(
+            Long serviceId,
+            Collection<TokenStatus> statuses
+    );
+
     long countByServiceCounterIdAndStatusAndTokenNumberLessThan(
             Long serviceId,
             TokenStatus status,

@@ -2,11 +2,16 @@ package com.akhil.skipq.controller;
 
 import com.akhil.skipq.config.SecurityConfig;
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.CreateServiceRequest;
 import com.akhil.skipq.dto.ServiceQueueResponse;
+import com.akhil.skipq.dto.ServiceResponse;
 import com.akhil.skipq.dto.TokenResponse;
+import com.akhil.skipq.dto.UpdateServiceRequest;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.TokenStatus;
 import com.akhil.skipq.entity.User;
+import com.akhil.skipq.exception.ActiveServiceTokensException;
+import com.akhil.skipq.exception.DuplicateServiceNameException;
 import com.akhil.skipq.exception.GlobalExceptionHandler;
 import com.akhil.skipq.exception.InvalidTokenStateException;
 import com.akhil.skipq.exception.ResourceNotFoundException;
@@ -25,10 +30,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -184,6 +195,143 @@ class StaffControllerSecurityTest {
                         .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Service not found"));
+    }
+
+    @Test
+    void createServiceRequiresStaffRoleValidatesRangeAndRejectsDuplicates() throws Exception {
+        mockMvc.perform(post("/api/services")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Pharmacy","avgMinutes":10}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/services")
+                        .header("Authorization", "Bearer " + jwtFor(10L, Role.CUSTOMER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Pharmacy","avgMinutes":10}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/services")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"","avgMinutes":241}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.name").exists())
+                .andExpect(jsonPath("$.fields.avgMinutes").exists());
+
+        when(serviceCounterService.createService(any(CreateServiceRequest.class)))
+                .thenReturn(new ServiceResponse(3L, "Pharmacy", 10));
+
+        mockMvc.perform(post("/api/services")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Pharmacy","avgMinutes":10}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(3))
+                .andExpect(jsonPath("$.name").value("Pharmacy"))
+                .andExpect(jsonPath("$.avgMinutes").value(10));
+
+        when(serviceCounterService.createService(any(CreateServiceRequest.class)))
+                .thenThrow(new DuplicateServiceNameException("A service with this name already exists"));
+
+        mockMvc.perform(post("/api/services")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"pharmacy","avgMinutes":10}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("A service with this name already exists"));
+    }
+
+    @Test
+    void updateServiceRequiresStaffRoleValidatesAndReturnsOkOrErrors() throws Exception {
+        mockMvc.perform(put("/api/services/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Express","avgMinutes":8}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(put("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(10L, Role.CUSTOMER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Express","avgMinutes":8}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"","avgMinutes":0}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.name").exists())
+                .andExpect(jsonPath("$.fields.avgMinutes").exists());
+
+        when(serviceCounterService.updateService(eq(3L), any(UpdateServiceRequest.class)))
+                .thenReturn(new ServiceResponse(3L, "Express", 8));
+
+        mockMvc.perform(put("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Express","avgMinutes":8}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Express"))
+                .andExpect(jsonPath("$.avgMinutes").value(8));
+
+        when(serviceCounterService.updateService(eq(3L), any(UpdateServiceRequest.class)))
+                .thenThrow(new DuplicateServiceNameException("A service with this name already exists"));
+
+        mockMvc.perform(put("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Billing","avgMinutes":8}
+                                """))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void deleteServiceRequiresStaffRoleAndMapsConflictOrNotFound() throws Exception {
+        mockMvc.perform(delete("/api/services/3"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(10L, Role.CUSTOMER)))
+                .andExpect(status().isForbidden());
+
+        doNothing().when(serviceCounterService).deleteService(3L);
+
+        mockMvc.perform(delete("/api/services/3")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isNoContent());
+
+        doThrow(new ActiveServiceTokensException("Cannot delete a service with WAITING or SERVING tokens"))
+                .when(serviceCounterService).deleteService(4L);
+
+        mockMvc.perform(delete("/api/services/4")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Cannot delete a service with WAITING or SERVING tokens"));
+
+        doThrow(new ResourceNotFoundException("Service not found"))
+                .when(serviceCounterService).deleteService(999L);
+
+        mockMvc.perform(delete("/api/services/999")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isNotFound());
     }
 
     private String jwtFor(Long id, Role role) {

@@ -31,4 +31,6 @@ get a token and see their position. Staff call, complete or skip tokens.
 - [x] Join queue and token status
 - [x] Staff dashboard
 - [x] Polling and QR code
+- [x] Add services (STAFF `POST /api/services`, `V2__unique_service_name.sql`, `/staff` form)
+- [x] Update and soft-delete services (`STAFF` `PUT`/`DELETE /api/services/{id}`, `V3__service_active.sql`, `/staff` Edit/Delete)
 - [ ] Deployment

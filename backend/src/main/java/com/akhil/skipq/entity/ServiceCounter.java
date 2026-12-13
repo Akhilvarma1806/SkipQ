@@ -29,4 +29,7 @@ public class ServiceCounter {
 
     @Column(name = "last_token_number", nullable = false)
     private Integer lastTokenNumber = 0;
+
+    @Column(nullable = false)
+    private boolean active = true;
 }

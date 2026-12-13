@@ -69,7 +69,9 @@ export default function HomePage() {
             <li key={service.id} className="card service-card">
               <div className="service-info">
                 <h2>{service.name}</h2>
-                <p className="meta">Avg wait: ~{service.avgMinutes} min per person</p>
+                <p className="meta">
+                  <span className="time-pill">~{service.avgMinutes} min / person</span>
+                </p>
               </div>
               <Link className="btn btn-primary" to={`/join/${service.id}`}>
                 Join Queue

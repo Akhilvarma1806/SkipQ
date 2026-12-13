@@ -52,7 +52,10 @@ export default function JoinQueuePage() {
         method: 'POST',
         body: { serviceId: Number(serviceId) },
       })
-      navigate(`/token/${token.id}`, { replace: true })
+      navigate(`/token/${token.id}`, {
+        replace: true,
+        state: { justJoined: true },
+      })
     } catch (err) {
       if (err.status === 401) {
         return

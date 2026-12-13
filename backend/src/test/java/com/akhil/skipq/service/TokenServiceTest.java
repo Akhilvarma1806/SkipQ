@@ -276,6 +276,19 @@ class TokenServiceTest {
         assertThrows(ResourceNotFoundException.class, () -> tokenService.getServiceQueue(999L));
     }
 
+    @Test
+    void inactiveServiceIsRejectedForJoinCallNextAndQueue() {
+        ServiceCounter inactive = serviceCounter(5L, "Closed Counter", 10, 0);
+        inactive.setActive(false);
+
+        when(serviceCounterRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(inactive));
+        when(serviceCounterRepository.findById(5L)).thenReturn(Optional.of(inactive));
+
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.joinQueue(7L, 5L));
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.callNext(5L));
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.getServiceQueue(5L));
+    }
+
     private ServiceCounter serviceCounter(Long id, String name, int avgMinutes, int lastTokenNumber) {
         ServiceCounter s = new ServiceCounter();
         s.setId(id);

@@ -14,7 +14,21 @@ export default function StaffDashboardPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [lastUpdated, setLastUpdated] = useState('')
+
+  const [newServiceName, setNewServiceName] = useState('')
+  const [newAvgMinutes, setNewAvgMinutes] = useState('')
+  const [createError, setCreateError] = useState('')
+  const [createFieldErrors, setCreateFieldErrors] = useState(null)
+
+  const [editingService, setEditingService] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editAvgMinutes, setEditAvgMinutes] = useState('')
+  const [editError, setEditError] = useState('')
+  const [editFieldErrors, setEditFieldErrors] = useState(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
   const queueRequestIdRef = useRef(0)
+  const prevQueueKeyRef = useRef('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,7 +67,15 @@ export default function StaffDashboardPage() {
       if (requestId !== queueRequestIdRef.current) {
         return
       }
-      setQueue(data)
+      const nextKey = JSON.stringify({
+        serviceId: data.serviceId,
+        waitingCount: data.waitingCount,
+        serving: (data.servingTokens || []).map((t) => `${t.id}:${t.status}`),
+      })
+      if (nextKey !== prevQueueKeyRef.current) {
+        prevQueueKeyRef.current = nextKey
+        setQueue(data)
+      }
       setError('')
       setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     } catch (err) {
@@ -96,10 +118,15 @@ export default function StaffDashboardPage() {
   }, [selectedServiceId, loadQueue])
 
   function handleServiceChange(event) {
+    prevQueueKeyRef.current = ''
     setSelectedServiceId(event.target.value)
     setQueue(null)
     setError('')
     setNotice('')
+    setEditingService(false)
+    setEditError('')
+    setEditFieldErrors(null)
+    setConfirmingDelete(false)
     setLoadingQueue(true)
   }
 
@@ -151,8 +178,131 @@ export default function StaffDashboardPage() {
     }
   }
 
+  async function handleCreateService(event) {
+    event.preventDefault()
+    setBusyAction('create-service')
+    setCreateError('')
+    setCreateFieldErrors(null)
+    setError('')
+    setNotice('')
+
+    try {
+      const created = await apiFetch('/api/services', {
+        method: 'POST',
+        body: {
+          name: newServiceName,
+          avgMinutes: Number(newAvgMinutes),
+        },
+      })
+      const refreshedServices = await apiFetch('/api/services')
+      setServices(refreshedServices)
+      prevQueueKeyRef.current = ''
+      setSelectedServiceId(String(created.id))
+      setQueue(null)
+      setEditingService(false)
+      setConfirmingDelete(false)
+      setLoadingQueue(true)
+      setNewServiceName('')
+      setNewAvgMinutes('')
+      setNotice(`Service "${created.name}" added.`)
+    } catch (err) {
+      if (err.status === 401) {
+        return
+      }
+      setCreateError(err.message || 'Failed to add service.')
+      setCreateFieldErrors(err.fields || null)
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  function startEditService() {
+    if (!selectedService) {
+      return
+    }
+    setEditingService(true)
+    setConfirmingDelete(false)
+    setEditName(selectedService.name)
+    setEditAvgMinutes(String(selectedService.avgMinutes))
+    setEditError('')
+    setEditFieldErrors(null)
+  }
+
+  async function handleUpdateService(event) {
+    event.preventDefault()
+    if (!selectedServiceId) {
+      return
+    }
+    setBusyAction('update-service')
+    setEditError('')
+    setEditFieldErrors(null)
+    setError('')
+    setNotice('')
+
+    try {
+      const updated = await apiFetch(`/api/services/${selectedServiceId}`, {
+        method: 'PUT',
+        body: {
+          name: editName,
+          avgMinutes: Number(editAvgMinutes),
+        },
+      })
+      const refreshedServices = await apiFetch('/api/services')
+      setServices(refreshedServices)
+      setEditingService(false)
+      setNotice(`Service "${updated.name}" updated.`)
+      await loadQueue(selectedServiceId)
+    } catch (err) {
+      if (err.status === 401) {
+        return
+      }
+      setEditError(err.message || 'Failed to update service.')
+      setEditFieldErrors(err.fields || null)
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleDeleteService() {
+    if (!selectedServiceId) {
+      return
+    }
+    setBusyAction('delete-service')
+    setError('')
+    setNotice('')
+
+    try {
+      const deletedName = selectedService?.name || 'Service'
+      await apiFetch(`/api/services/${selectedServiceId}`, {
+        method: 'DELETE',
+      })
+      const refreshedServices = await apiFetch('/api/services')
+      setServices(refreshedServices)
+      prevQueueKeyRef.current = ''
+      setConfirmingDelete(false)
+      setEditingService(false)
+      setQueue(null)
+      if (refreshedServices.length > 0) {
+        setSelectedServiceId(String(refreshedServices[0].id))
+        setLoadingQueue(true)
+      } else {
+        setSelectedServiceId('')
+        setLoadingQueue(false)
+      }
+      setNotice(`Service "${deletedName}" deleted.`)
+    } catch (err) {
+      if (err.status !== 401) {
+        setError(err.message || 'Failed to delete service.')
+        setConfirmingDelete(false)
+      }
+    } finally {
+      setBusyAction('')
+    }
+  }
+
   const joinUrl = selectedServiceId ? `${window.location.origin}/join/${selectedServiceId}` : ''
   const isBusy = busyAction !== ''
+  const selectedService = services.find((item) => String(item.id) === String(selectedServiceId)) ?? null
   const servingTokens = queue?.servingTokens ?? []
   const currentServing = servingTokens[0] ?? null
   const waitingCount = queue?.waitingCount ?? 0
@@ -168,7 +318,7 @@ export default function StaffDashboardPage() {
       {loadingServices && <div className="status-box">Loading services...</div>}
 
       {!loadingServices && services.length === 0 && !error && (
-        <div className="status-box">No service counters configured.</div>
+        <div className="status-box">No active service counters configured.</div>
       )}
 
       {error && (
@@ -202,22 +352,129 @@ export default function StaffDashboardPage() {
               </select>
             </label>
 
-            <div className="staff-summary">
-              <div className="metric">
-                <span className="metric-label">Waiting</span>
-                <span className="metric-value">{waitingCount}</span>
+            {selectedService && !editingService && !confirmingDelete && (
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  disabled={isBusy}
+                  onClick={startEditService}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-small"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setConfirmingDelete(true)
+                    setError('')
+                  }}
+                >
+                  Delete
+                </button>
               </div>
-              <div className="metric">
+            )}
+
+            {editingService && (
+              <form onSubmit={handleUpdateService} className="manage-box">
+                <h3>Edit Service</h3>
+                {editError && (
+                  <div className="alert alert-error" role="alert">
+                    <p>{editError}</p>
+                    {editFieldErrors && (
+                      <ul className="field-errors">
+                        {Object.entries(editFieldErrors).map(([field, msg]) => (
+                          <li key={field}>{msg}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                <label className="field">
+                  <span>Service Name</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={255}
+                    value={editName}
+                    disabled={isBusy}
+                    onChange={(e) => setEditName(e.target.value)}
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Average Minutes (1–240)</span>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={240}
+                    value={editAvgMinutes}
+                    disabled={isBusy}
+                    onChange={(e) => setEditAvgMinutes(e.target.value)}
+                  />
+                </label>
+
+                <div className="action-row">
+                  <button type="submit" className="btn btn-primary btn-small" disabled={isBusy}>
+                    {busyAction === 'update-service' ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    disabled={isBusy}
+                    onClick={() => setEditingService(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {confirmingDelete && selectedService && (
+              <div className="manage-box">
+                <p className="subtitle">
+                  Delete <strong>{selectedService.name}</strong>? Inactive services cannot accept new tokens.
+                </p>
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-small"
+                    disabled={isBusy}
+                    onClick={handleDeleteService}
+                  >
+                    {busyAction === 'delete-service' ? 'Deleting...' : 'Confirm Delete'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    disabled={isBusy}
+                    onClick={() => setConfirmingDelete(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="staff-hero">
+              <div className="staff-now-serving">
                 <span className="metric-label">Now Serving</span>
-                <span className="metric-value">
+                <div className={currentServing ? 'staff-serving-number is-active' : 'staff-serving-number'}>
                   {currentServing ? `#${currentServing.tokenNumber}` : 'None'}
-                </span>
+                </div>
+              </div>
+              <div className="staff-waiting-box">
+                <span className="metric-label">Waiting</span>
+                <div className="staff-waiting-count">{waitingCount}</div>
               </div>
             </div>
 
             <button
               type="button"
-              className="btn btn-primary btn-full"
+              className="btn btn-primary btn-full btn-call-next"
               disabled={isBusy || loadingQueue || !selectedServiceId || hasServingToken}
               onClick={handleCallNext}
             >
@@ -286,7 +543,7 @@ export default function StaffDashboardPage() {
                   size={180}
                   marginSize={4}
                   bgColor="#ffffff"
-                  fgColor="#111827"
+                  fgColor="#172554"
                   title={`QR code for joining ${queue?.serviceName || 'service'}`}
                 />
               </div>
@@ -295,6 +552,57 @@ export default function StaffDashboardPage() {
           )}
         </>
       )}
+
+      <div className="card">
+        <h2>Add Service</h2>
+        <p className="subtitle">Create a new queue counter and generate its QR code.</p>
+
+        {createError && (
+          <div className="alert alert-error" role="alert">
+            <p>{createError}</p>
+            {createFieldErrors && (
+              <ul className="field-errors">
+                {Object.entries(createFieldErrors).map(([field, msg]) => (
+                  <li key={field}>{msg}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateService} className="form">
+          <label className="field">
+            <span>Service Name</span>
+            <input
+              type="text"
+              required
+              maxLength={255}
+              placeholder="e.g. Pharmacy"
+              value={newServiceName}
+              disabled={isBusy}
+              onChange={(e) => setNewServiceName(e.target.value)}
+            />
+          </label>
+
+          <label className="field">
+            <span>Average Minutes (1–240)</span>
+            <input
+              type="number"
+              required
+              min={1}
+              max={240}
+              placeholder="10"
+              value={newAvgMinutes}
+              disabled={isBusy}
+              onChange={(e) => setNewAvgMinutes(e.target.value)}
+            />
+          </label>
+
+          <button type="submit" className="btn btn-primary btn-full" disabled={isBusy}>
+            {busyAction === 'create-service' ? 'Adding service...' : 'Add Service'}
+          </button>
+        </form>
+      </div>
     </section>
   )
 }
