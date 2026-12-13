@@ -2,6 +2,10 @@
 
 Virtual queue application. Customers join a queue via link or QR code, get a token, and track their position while staff call, complete, or skip tokens.
 
+**Live demo:** https://skip-q-psi.vercel.app
+
+> Note: The free backend may take a minute or two to wake on first use.
+
 ## Tech Stack
 - **Backend (`backend/`)**: Java 25, Spring Boot 4.2, Maven, Spring Data JPA, Spring Security (OAuth2 Resource Server, HS256 JWT, BCrypt), Flyway, PostgreSQL, Lombok (port `8083`)
 - **Frontend (`frontend/`)**: React 19, Vite, `react-router-dom`, `qrcode.react`
