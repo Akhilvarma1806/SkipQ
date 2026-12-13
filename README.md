@@ -50,3 +50,11 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 Defined in `.github/workflows/ci.yml` and triggered on pushes to `main` and pull requests:
 - **`backend` job**: Spins up a `postgres:18` service container (`skipq` database), injects test `DB_PASSWORD` and `JWT_SECRET` environment variables, sets up Temurin Java 25 with Maven cache, and runs `./mvnw -B verify` in `backend/`.
 - **`frontend` job**: Sets up Node.js (`lts/*`) and runs `npm ci && npm run build` in `frontend/`.
+
+## Testing with Postman
+1. Start PostgreSQL and the backend on `http://localhost:8083`.
+2. Import `postman/SkipQ.postman_collection.json` into Postman.
+3. Run the requests in order (or via **Collection Runner**) against a fresh database:
+   - `baseUrl` defaults to `http://localhost:8083`.
+   - Dummy test users (`alice.test@example.com` and `bob.test@example.com`) are preconfigured in collection variables.
+   - The login requests automatically save the returned JWTs into `authToken`, `user1Token`, and `user2Token`, and `List Services` / `Join Queue` save `serviceId` and `user1TokenId` for downstream checks (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
