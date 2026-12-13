@@ -15,11 +15,12 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 - User login (`POST /api/auth/login`) issuing a 1-hour HS256 JWT containing user ID and role
 - Service listing (`GET /api/services`), queue joining (`POST /api/tokens` with row locking, user ID from JWT, and duplicate active-token rejection), and owner-only token status with wait estimate (`GET /api/tokens/{id}`)
 - Staff queue actions (`POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
+- Mobile-friendly customer React UI (`/`, `/register`, `/login`, `/join/:serviceId`, `/token/:id`) with Vite `/api` proxy to `http://localhost:8083`, `sessionStorage` Bearer JWT, `401` return-to-page redirect, `409` duplicate-queue message, and 5-second token polling
 - GitHub Actions CI pipeline for backend verification and frontend build
 
 ## Planned Features
 - Staff dashboard UI
-- Polling and QR code
+- QR code generation
 - Deployment
 
 ## API Endpoints
