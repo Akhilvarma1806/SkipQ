@@ -20,7 +20,7 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 - GitHub Actions CI pipeline for backend verification and frontend build
 
 ## Planned Features
-- Deployment
+- Live deployment (config ready in `backend/Dockerfile`, `frontend/vercel.json`, and `.github/workflows/ci.yml`; not deployed yet)
 
 ## API Endpoints
 | Method | Path | Access | Description |
@@ -40,8 +40,13 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 ## Local Setup
 
 ### Required Environment Variables
-- `DB_PASSWORD` — PostgreSQL password for the `postgres` user
+- `DB_PASSWORD` — PostgreSQL password
 - `JWT_SECRET` — Secret key for HS256 JWT signing/verification (minimum 32 bytes / 256 bits)
+
+### Optional Environment Variables (with local defaults)
+- `DB_URL` — JDBC URL (defaults to `jdbc:postgresql://localhost:5432/skipq`)
+- `DB_USER` — PostgreSQL username (defaults to `postgres`)
+- `PORT` — HTTP server port (defaults to `8083`)
 
 ### Steps
 1. **Database**: Start PostgreSQL on `localhost:5432` and create a database named `skipq`. Flyway automatically applies migrations (`V1__init.sql`, `V2__unique_service_name.sql`, `V3__service_active.sql`) on startup.
@@ -60,6 +65,11 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 Defined in `.github/workflows/ci.yml` and triggered on pushes to `main` and pull requests:
 - **`backend` job**: Spins up a `postgres:18` service container (`skipq` database), injects test `DB_PASSWORD` and `JWT_SECRET` environment variables, sets up Temurin Java 25 with Maven cache, and runs `./mvnw -B verify` in `backend/`.
 - **`frontend` job**: Sets up Node.js (`lts/*`) and runs `npm ci && npm run build` in `frontend/`.
+- **`deploy` job**: Runs only after both `backend` and `frontend` pass on pushes to `main`, calling the `RENDER_DEPLOY_HOOK` GitHub Actions secret via `curl`.
+
+## Deployment Configuration
+- **Backend (`backend/Dockerfile`, `backend/.dockerignore`)**: Multi-stage Java 25 build (`eclipse-temurin:25-jdk` → `eclipse-temurin:25-jre`) running as a non-root user.
+- **Frontend (`frontend/vercel.json`)**: Rewrites `/api/:path*` to the backend URL placeholder (`https://your-backend.onrender.com/api/:path*`) and all other routes to `/index.html`. Replace the placeholder URL before deploying to Vercel.
 
 ## Testing with Postman
 1. Start PostgreSQL and the backend on `http://localhost:8083`.

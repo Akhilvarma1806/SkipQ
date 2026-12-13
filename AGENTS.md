@@ -33,4 +33,4 @@ get a token and see their position. Staff call, complete or skip tokens.
 - [x] Polling and QR code
 - [x] Add services (STAFF `POST /api/services`, `V2__unique_service_name.sql`, `/staff` form)
 - [x] Update and soft-delete services (`STAFF` `PUT`/`DELETE /api/services/{id}`, `V3__service_active.sql`, `/staff` Edit/Delete)
-- [ ] Deployment
+- [ ] Deployment (Dockerfile, vercel.json, and CI deploy job ready; not deployed yet)
