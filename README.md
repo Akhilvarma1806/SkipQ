@@ -10,14 +10,15 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 ## Working Features
 - PostgreSQL connection with Flyway migration (`V1__init.sql`) creating `users`, `service_counter`, and `token` tables (seeded with `General Consultation` and `Billing` counters)
 - JPA entities (`User`, `ServiceCounter`, `Token`) and Spring Data JPA repositories
-- Stateless Spring Security with HS256 JWT authentication and role-based rules (`/api/staff/**` requires `STAFF`, `/api/auth/register` and `/api/auth/login` are public, all other routes require authentication)
+- Stateless Spring Security with HS256 JWT authentication and role-based rules (`STAFF` required for staff actions, `/api/auth/register` and `/api/auth/login` are public, all other routes require authentication)
 - User registration (`POST /api/auth/register`) with input validation, duplicate email rejection, BCrypt hashing, and automatic `CUSTOMER` role assignment
 - User login (`POST /api/auth/login`) issuing a 1-hour HS256 JWT containing user ID and role
+- Service listing (`GET /api/services`), queue joining (`POST /api/tokens` with row locking, user ID from JWT, and duplicate active-token rejection), and owner-only token status with wait estimate (`GET /api/tokens/{id}`)
+- Staff queue actions (`POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
 - GitHub Actions CI pipeline for backend verification and frontend build
 
 ## Planned Features
-- Join queue and token status
-- Staff dashboard
+- Staff dashboard UI
 - Polling and QR code
 - Deployment
 
@@ -26,6 +27,11 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new `CUSTOMER` (`name`, `email`, `password`) |
 | `POST` | `/api/auth/login` | Public | Authenticate (`email`, `password`) and return a 1-hour Bearer JWT |
+| `GET` | `/api/services` | Authenticated | List available service counters |
+| `POST` | `/api/tokens` | Authenticated | Join a service queue (`serviceId`), issuing a `WAITING` token |
+| `GET` | `/api/tokens/{id}` | Owner only | View token number, status, people ahead, and estimated wait |
+| `POST` | `/api/services/{id}/call-next` | `STAFF` | Call the lowest-numbered `WAITING` token (`FOR UPDATE SKIP LOCKED`) |
+| `PATCH` | `/api/tokens/{id}` | `STAFF` | Transition a `SERVING` token to `COMPLETED` or `SKIPPED` (`409` otherwise) |
 
 ## Local Setup
 
@@ -56,5 +62,5 @@ Defined in `.github/workflows/ci.yml` and triggered on pushes to `main` and pull
 2. Import `postman/SkipQ.postman_collection.json` into Postman.
 3. Run the requests in order (or via **Collection Runner**) against a fresh database:
    - `baseUrl` defaults to `http://localhost:8083`.
-   - Dummy test users (`alice.test@example.com` and `bob.test@example.com`) are preconfigured in collection variables.
-   - The login requests automatically save the returned JWTs into `authToken`, `user1Token`, and `user2Token`, and `List Services` / `Join Queue` save `serviceId` and `user1TokenId` for downstream checks (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
+   - Dummy test users (`alice.test@example.com` and `bob.test@example.com`) are preconfigured in collection variables; staff actions (`4. Staff Actions`) expect a `STAFF` account matching `staffEmail`/`staffPassword`.
+   - The login requests automatically save the returned JWTs into `authToken`, `user1Token`, `user2Token`, and `staffToken`, and `List Services` / `Join Queue` save `serviceId` and `user1TokenId` for downstream checks (`200`, `201`, `400`, `401`, `403`, `404`, `409`).

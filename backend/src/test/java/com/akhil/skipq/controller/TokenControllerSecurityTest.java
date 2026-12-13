@@ -78,7 +78,7 @@ class TokenControllerSecurityTest {
                 .andExpect(status().isUnauthorized());
 
         TokenResponse created = new TokenResponse(
-                100L, 1L, "General Consultation", 5, TokenStatus.WAITING, 2L, 20L, Instant.now()
+                100L, 1L, "General Consultation", 5, TokenStatus.WAITING, 2L, 20L, Instant.now(), null, null
         );
         when(tokenService.joinQueue(10L, 1L)).thenReturn(created);
 
@@ -140,7 +140,7 @@ class TokenControllerSecurityTest {
                 .andExpect(status().isUnauthorized());
 
         TokenResponse tokenResponse = new TokenResponse(
-                15L, 2L, "Billing", 8, TokenStatus.WAITING, 3L, 15L, Instant.now()
+                15L, 2L, "Billing", 8, TokenStatus.WAITING, 3L, 15L, Instant.now(), null, null
         );
         when(tokenService.getToken(15L, 10L)).thenReturn(tokenResponse);
 

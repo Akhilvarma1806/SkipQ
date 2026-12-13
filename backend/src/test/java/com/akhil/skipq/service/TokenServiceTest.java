@@ -1,5 +1,6 @@
 package com.akhil.skipq.service;
 
+import com.akhil.skipq.dto.CallNextResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.ServiceCounter;
@@ -8,6 +9,7 @@ import com.akhil.skipq.entity.TokenStatus;
 import com.akhil.skipq.entity.User;
 import com.akhil.skipq.exception.ActiveTokenExistsException;
 import com.akhil.skipq.exception.ForbiddenException;
+import com.akhil.skipq.exception.InvalidTokenStateException;
 import com.akhil.skipq.exception.ResourceNotFoundException;
 import com.akhil.skipq.repository.ServiceCounterRepository;
 import com.akhil.skipq.repository.TokenRepository;
@@ -24,8 +26,11 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -162,6 +167,74 @@ class TokenServiceTest {
         when(tokenRepository.findWithDetailsById(404L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> tokenService.getToken(404L, 7L));
+    }
+
+    @Test
+    void callNextPromotesLowestWaitingTokenToServing() {
+        ServiceCounter service = serviceCounter(1L, "General Consultation", 10, 5);
+        User owner = user(7L, Role.CUSTOMER);
+        Token waiting = token(22L, service, owner, 3, TokenStatus.WAITING);
+
+        when(serviceCounterRepository.existsById(1L)).thenReturn(true);
+        when(tokenRepository.findNextWaitingForUpdate(1L)).thenReturn(Optional.of(waiting));
+        when(tokenRepository.save(waiting)).thenReturn(waiting);
+
+        CallNextResponse response = tokenService.callNext(1L);
+
+        assertTrue(response.called());
+        assertNotNull(response.token());
+        assertEquals(TokenStatus.SERVING, response.token().status());
+        assertNotNull(response.token().calledAt());
+        assertEquals(3, response.token().tokenNumber());
+    }
+
+    @Test
+    void callNextReturnsEmptyResponseWhenQueueIsEmpty() {
+        when(serviceCounterRepository.existsById(1L)).thenReturn(true);
+        when(tokenRepository.findNextWaitingForUpdate(1L)).thenReturn(Optional.empty());
+
+        CallNextResponse response = tokenService.callNext(1L);
+
+        assertFalse(response.called());
+        assertEquals("No waiting tokens in queue", response.message());
+        assertNull(response.token());
+    }
+
+    @Test
+    void callNextThrowsNotFoundWhenServiceMissing() {
+        when(serviceCounterRepository.existsById(999L)).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.callNext(999L));
+    }
+
+    @Test
+    void updateTokenStatusAllowsServingToCompletedAndSkippedAndRejectsInvalidTransitions() {
+        ServiceCounter service = serviceCounter(1L, "Billing", 5, 5);
+        User owner = user(7L, Role.CUSTOMER);
+
+        Token serving1 = token(10L, service, owner, 1, TokenStatus.SERVING);
+        when(tokenRepository.findWithDetailsById(10L)).thenReturn(Optional.of(serving1));
+        when(tokenRepository.save(serving1)).thenReturn(serving1);
+
+        TokenResponse completed = tokenService.updateTokenStatus(10L, TokenStatus.COMPLETED);
+        assertEquals(TokenStatus.COMPLETED, completed.status());
+        assertNotNull(completed.completedAt());
+
+        Token serving2 = token(11L, service, owner, 2, TokenStatus.SERVING);
+        when(tokenRepository.findWithDetailsById(11L)).thenReturn(Optional.of(serving2));
+        when(tokenRepository.save(serving2)).thenReturn(serving2);
+
+        TokenResponse skipped = tokenService.updateTokenStatus(11L, TokenStatus.SKIPPED);
+        assertEquals(TokenStatus.SKIPPED, skipped.status());
+        assertNotNull(skipped.completedAt());
+
+        Token waiting = token(12L, service, owner, 3, TokenStatus.WAITING);
+        when(tokenRepository.findWithDetailsById(12L)).thenReturn(Optional.of(waiting));
+        assertThrows(InvalidTokenStateException.class, () -> tokenService.updateTokenStatus(12L, TokenStatus.COMPLETED));
+
+        Token serving3 = token(13L, service, owner, 4, TokenStatus.SERVING);
+        when(tokenRepository.findWithDetailsById(13L)).thenReturn(Optional.of(serving3));
+        assertThrows(InvalidTokenStateException.class, () -> tokenService.updateTokenStatus(13L, TokenStatus.WAITING));
     }
 
     private ServiceCounter serviceCounter(Long id, String name, int avgMinutes, int lastTokenNumber) {

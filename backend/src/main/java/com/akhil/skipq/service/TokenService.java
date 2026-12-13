@@ -1,5 +1,6 @@
 package com.akhil.skipq.service;
 
+import com.akhil.skipq.dto.CallNextResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.ServiceCounter;
 import com.akhil.skipq.entity.Token;
@@ -7,6 +8,7 @@ import com.akhil.skipq.entity.TokenStatus;
 import com.akhil.skipq.entity.User;
 import com.akhil.skipq.exception.ActiveTokenExistsException;
 import com.akhil.skipq.exception.ForbiddenException;
+import com.akhil.skipq.exception.InvalidTokenStateException;
 import com.akhil.skipq.exception.ResourceNotFoundException;
 import com.akhil.skipq.repository.ServiceCounterRepository;
 import com.akhil.skipq.repository.TokenRepository;
@@ -69,6 +71,45 @@ public class TokenService {
         }
 
         return toTokenResponse(token);
+    }
+
+    /**
+     * Picks the lowest-numbered WAITING token for the service using FOR UPDATE SKIP LOCKED,
+     * transitions it to SERVING, and sets calledAt.
+     */
+    @Transactional
+    public CallNextResponse callNext(Long serviceId) {
+        if (!serviceCounterRepository.existsById(serviceId)) {
+            throw new ResourceNotFoundException("Service not found");
+        }
+
+        return tokenRepository.findNextWaitingForUpdate(serviceId)
+                .map(token -> {
+                    token.setStatus(TokenStatus.SERVING);
+                    token.setCalledAt(Instant.now());
+                    Token saved = tokenRepository.save(token);
+                    return CallNextResponse.called(toTokenResponse(saved));
+                })
+                .orElseGet(CallNextResponse::empty);
+    }
+
+    /**
+     * Transitions a SERVING token to COMPLETED or SKIPPED and sets completedAt.
+     */
+    @Transactional
+    public TokenResponse updateTokenStatus(Long tokenId, TokenStatus targetStatus) {
+        Token token = tokenRepository.findWithDetailsById(tokenId)
+                .orElseThrow(() -> new ResourceNotFoundException("Token not found"));
+
+        if (token.getStatus() != TokenStatus.SERVING
+                || (targetStatus != TokenStatus.COMPLETED && targetStatus != TokenStatus.SKIPPED)) {
+            throw new InvalidTokenStateException("Only SERVING tokens can transition to COMPLETED or SKIPPED");
+        }
+
+        token.setStatus(targetStatus);
+        token.setCompletedAt(Instant.now());
+        Token saved = tokenRepository.save(token);
+        return toTokenResponse(saved);
     }
 
     private TokenResponse toTokenResponse(Token token) {

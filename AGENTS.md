@@ -26,9 +26,9 @@ get a token and see their position. Staff call, complete or skip tokens.
 - [x] PostgreSQL connected, V1__init.sql applied
 - [x] Temporary SecurityConfig
 - [x] Entities and repositories
-- [ ] Register, login and JWT
-- [ ] CI pipeline
-- [ ] Join queue and token status
-- [ ] Staff dashboard
+- [x] Register, login and JWT
+- [x] CI pipeline
+- [x] Join queue and token status
+- [ ] Staff dashboard (backend staff APIs done; UI pending)
 - [ ] Polling and QR code
 - [ ] Deployment

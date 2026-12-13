@@ -13,7 +13,9 @@ public record TokenResponse(
         TokenStatus status,
         long peopleAhead,
         long estimatedWaitMinutes,
-        Instant createdAt
+        Instant createdAt,
+        Instant calledAt,
+        Instant completedAt
 ) {
     public static TokenResponse from(Token token, long peopleAhead, long estimatedWaitMinutes) {
         return new TokenResponse(
@@ -24,7 +26,9 @@ public record TokenResponse(
                 token.getStatus(),
                 peopleAhead,
                 estimatedWaitMinutes,
-                token.getCreatedAt()
+                token.getCreatedAt(),
+                token.getCalledAt(),
+                token.getCompletedAt()
         );
     }
 }
