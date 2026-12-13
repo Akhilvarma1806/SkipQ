@@ -1,6 +1,7 @@
 package com.akhil.skipq;
 
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.ServiceQueueResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.ServiceCounter;
@@ -17,11 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -29,7 +31,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -70,7 +72,7 @@ class StaffActionsPostgresIntegrationTest {
     }
 
     @Test
-    void simultaneousCallNextRequestsClaimDifferentTokensAndReturnEmptyAfterQueueDrains() throws Exception {
+    void simultaneousCallNextRequestsAllowOneSuccessAndOneConflict() throws Exception {
         ServiceCounter service = new ServiceCounter();
         service.setName("Concurrent Test Counter " + UUID.randomUUID());
         service.setAvgMinutes(5);
@@ -88,6 +90,9 @@ class StaffActionsPostgresIntegrationTest {
         assertEquals(2, joined2.tokenNumber());
 
         CyclicBarrier barrier = new CyclicBarrier(2);
+        List<CallNextResponse> successes = new ArrayList<>();
+        List<Throwable> conflicts = new ArrayList<>();
+
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             Callable<CallNextResponse> task = () -> {
                 barrier.await(5, TimeUnit.SECONDS);
@@ -97,23 +102,37 @@ class StaffActionsPostgresIntegrationTest {
             Future<CallNextResponse> future1 = pool.submit(task);
             Future<CallNextResponse> future2 = pool.submit(task);
 
-            CallNextResponse response1 = future1.get(10, TimeUnit.SECONDS);
-            CallNextResponse response2 = future2.get(10, TimeUnit.SECONDS);
-
-            assertTrue(response1.called());
-            assertTrue(response2.called());
-            assertNotNull(response1.token());
-            assertNotNull(response2.token());
-            assertNotEquals(response1.token().id(), response2.token().id());
-            assertEquals(
-                    Set.of(1, 2),
-                    Set.of(response1.token().tokenNumber(), response2.token().tokenNumber())
-            );
-            assertEquals(TokenStatus.SERVING, response1.token().status());
-            assertEquals(TokenStatus.SERVING, response2.token().status());
-            assertNotNull(response1.token().calledAt());
-            assertNotNull(response2.token().calledAt());
+            for (Future<CallNextResponse> future : List.of(future1, future2)) {
+                try {
+                    successes.add(future.get(10, TimeUnit.SECONDS));
+                } catch (ExecutionException ex) {
+                    conflicts.add(ex.getCause());
+                }
+            }
         }
+
+        assertEquals(1, successes.size());
+        assertEquals(1, conflicts.size());
+        assertInstanceOf(InvalidTokenStateException.class, conflicts.get(0));
+
+        CallNextResponse winner = successes.get(0);
+        assertTrue(winner.called());
+        assertNotNull(winner.token());
+        assertEquals(1, winner.token().tokenNumber());
+        assertEquals(TokenStatus.SERVING, winner.token().status());
+        assertNotNull(winner.token().calledAt());
+
+        ServiceQueueResponse queue = tokenService.getServiceQueue(createdServiceId);
+        assertEquals(1, queue.servingTokens().size());
+        assertEquals(1L, queue.waitingCount());
+
+        tokenService.updateTokenStatus(winner.token().id(), TokenStatus.COMPLETED);
+
+        CallNextResponse secondCall = tokenService.callNext(createdServiceId);
+        assertTrue(secondCall.called());
+        assertEquals(2, secondCall.token().tokenNumber());
+
+        tokenService.updateTokenStatus(secondCall.token().id(), TokenStatus.SKIPPED);
 
         CallNextResponse emptyResponse = tokenService.callNext(createdServiceId);
         assertFalse(emptyResponse.called());

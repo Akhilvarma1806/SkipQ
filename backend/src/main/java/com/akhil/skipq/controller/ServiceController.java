@@ -1,6 +1,7 @@
 package com.akhil.skipq.controller;
 
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.ServiceQueueResponse;
 import com.akhil.skipq.dto.ServiceResponse;
 import com.akhil.skipq.service.ServiceCounterService;
 import com.akhil.skipq.service.TokenService;
@@ -32,5 +33,11 @@ public class ServiceController {
     @PreAuthorize("hasRole('STAFF')")
     public ResponseEntity<CallNextResponse> callNext(@PathVariable Long id) {
         return ResponseEntity.ok(tokenService.callNext(id));
+    }
+
+    @GetMapping("/{id}/queue")
+    @PreAuthorize("hasRole('STAFF')")
+    public ResponseEntity<ServiceQueueResponse> getServiceQueue(@PathVariable Long id) {
+        return ResponseEntity.ok(tokenService.getServiceQueue(id));
     }
 }

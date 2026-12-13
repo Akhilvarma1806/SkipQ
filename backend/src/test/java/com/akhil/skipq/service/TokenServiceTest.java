@@ -1,6 +1,7 @@
 package com.akhil.skipq.service;
 
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.ServiceQueueResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.ServiceCounter;
@@ -175,7 +176,8 @@ class TokenServiceTest {
         User owner = user(7L, Role.CUSTOMER);
         Token waiting = token(22L, service, owner, 3, TokenStatus.WAITING);
 
-        when(serviceCounterRepository.existsById(1L)).thenReturn(true);
+        when(serviceCounterRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(service));
+        when(tokenRepository.existsByServiceCounterIdAndStatus(1L, TokenStatus.SERVING)).thenReturn(false);
         when(tokenRepository.findNextWaitingForUpdate(1L)).thenReturn(Optional.of(waiting));
         when(tokenRepository.save(waiting)).thenReturn(waiting);
 
@@ -189,8 +191,22 @@ class TokenServiceTest {
     }
 
     @Test
+    void callNextRejectsWithConflictWhenTokenAlreadyServing() {
+        ServiceCounter service = serviceCounter(1L, "General Consultation", 10, 5);
+        when(serviceCounterRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(service));
+        when(tokenRepository.existsByServiceCounterIdAndStatus(1L, TokenStatus.SERVING)).thenReturn(true);
+
+        assertThrows(InvalidTokenStateException.class, () -> tokenService.callNext(1L));
+
+        verify(tokenRepository, never()).findNextWaitingForUpdate(any());
+        verify(tokenRepository, never()).save(any());
+    }
+
+    @Test
     void callNextReturnsEmptyResponseWhenQueueIsEmpty() {
-        when(serviceCounterRepository.existsById(1L)).thenReturn(true);
+        ServiceCounter service = serviceCounter(1L, "General Consultation", 10, 5);
+        when(serviceCounterRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(service));
+        when(tokenRepository.existsByServiceCounterIdAndStatus(1L, TokenStatus.SERVING)).thenReturn(false);
         when(tokenRepository.findNextWaitingForUpdate(1L)).thenReturn(Optional.empty());
 
         CallNextResponse response = tokenService.callNext(1L);
@@ -202,7 +218,7 @@ class TokenServiceTest {
 
     @Test
     void callNextThrowsNotFoundWhenServiceMissing() {
-        when(serviceCounterRepository.existsById(999L)).thenReturn(false);
+        when(serviceCounterRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> tokenService.callNext(999L));
     }
@@ -235,6 +251,29 @@ class TokenServiceTest {
         Token serving3 = token(13L, service, owner, 4, TokenStatus.SERVING);
         when(tokenRepository.findWithDetailsById(13L)).thenReturn(Optional.of(serving3));
         assertThrows(InvalidTokenStateException.class, () -> tokenService.updateTokenStatus(13L, TokenStatus.WAITING));
+    }
+
+    @Test
+    void getServiceQueueReturnsServingTokensAndWaitingCount() {
+        ServiceCounter service = serviceCounter(1L, "General Consultation", 10, 5);
+        User owner = user(7L, Role.CUSTOMER);
+        Token serving = token(10L, service, owner, 2, TokenStatus.SERVING);
+
+        when(serviceCounterRepository.findById(1L)).thenReturn(Optional.of(service));
+        when(tokenRepository.findByServiceCounterIdAndStatusOrderByCalledAtAscTokenNumberAsc(1L, TokenStatus.SERVING))
+                .thenReturn(List.of(serving));
+        when(tokenRepository.countByServiceCounterIdAndStatus(1L, TokenStatus.WAITING)).thenReturn(4L);
+
+        ServiceQueueResponse queue = tokenService.getServiceQueue(1L);
+
+        assertEquals(1L, queue.serviceId());
+        assertEquals("General Consultation", queue.serviceName());
+        assertEquals(1, queue.servingTokens().size());
+        assertEquals(2, queue.servingTokens().get(0).tokenNumber());
+        assertEquals(4L, queue.waitingCount());
+
+        when(serviceCounterRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> tokenService.getServiceQueue(999L));
     }
 
     private ServiceCounter serviceCounter(Long id, String name, int avgMinutes, int lastTokenNumber) {

@@ -1,6 +1,7 @@
 package com.akhil.skipq.service;
 
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.ServiceQueueResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.ServiceCounter;
 import com.akhil.skipq.entity.Token;
@@ -74,13 +75,16 @@ public class TokenService {
     }
 
     /**
-     * Picks the lowest-numbered WAITING token for the service using FOR UPDATE SKIP LOCKED,
-     * transitions it to SERVING, and sets calledAt.
+     * Locks the service row, ensures no token is currently SERVING, picks the lowest-numbered
+     * WAITING token using FOR UPDATE SKIP LOCKED, transitions it to SERVING, and sets calledAt.
      */
     @Transactional
     public CallNextResponse callNext(Long serviceId) {
-        if (!serviceCounterRepository.existsById(serviceId)) {
-            throw new ResourceNotFoundException("Service not found");
+        serviceCounterRepository.findByIdForUpdate(serviceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Service not found"));
+
+        if (tokenRepository.existsByServiceCounterIdAndStatus(serviceId, TokenStatus.SERVING)) {
+            throw new InvalidTokenStateException("A token is already being served for this service");
         }
 
         return tokenRepository.findNextWaitingForUpdate(serviceId)
@@ -110,6 +114,29 @@ public class TokenService {
         token.setCompletedAt(Instant.now());
         Token saved = tokenRepository.save(token);
         return toTokenResponse(saved);
+    }
+
+    /**
+     * Returns all SERVING tokens and the WAITING token count for the given service.
+     */
+    @Transactional(readOnly = true)
+    public ServiceQueueResponse getServiceQueue(Long serviceId) {
+        ServiceCounter serviceCounter = serviceCounterRepository.findById(serviceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Service not found"));
+
+        List<TokenResponse> servingTokens = tokenRepository
+                .findByServiceCounterIdAndStatusOrderByCalledAtAscTokenNumberAsc(serviceId, TokenStatus.SERVING)
+                .stream()
+                .map(this::toTokenResponse)
+                .toList();
+
+        long waitingCount = tokenRepository.countByServiceCounterIdAndStatus(serviceId, TokenStatus.WAITING);
+        return new ServiceQueueResponse(
+                serviceCounter.getId(),
+                serviceCounter.getName(),
+                servingTokens,
+                waitingCount
+        );
     }
 
     private TokenResponse toTokenResponse(Token token) {

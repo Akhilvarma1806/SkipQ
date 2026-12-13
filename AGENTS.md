@@ -29,6 +29,6 @@ get a token and see their position. Staff call, complete or skip tokens.
 - [x] Register, login and JWT
 - [x] CI pipeline
 - [x] Join queue and token status
-- [ ] Staff dashboard (backend staff APIs done; UI pending)
-- [ ] Polling and QR code (5s token polling done; QR code pending)
+- [x] Staff dashboard
+- [x] Polling and QR code
 - [ ] Deployment

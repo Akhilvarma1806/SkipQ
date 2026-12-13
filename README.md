@@ -14,13 +14,12 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 - User registration (`POST /api/auth/register`) with input validation, duplicate email rejection, BCrypt hashing, and automatic `CUSTOMER` role assignment
 - User login (`POST /api/auth/login`) issuing a 1-hour HS256 JWT containing user ID and role
 - Service listing (`GET /api/services`), queue joining (`POST /api/tokens` with row locking, user ID from JWT, and duplicate active-token rejection), and owner-only token status with wait estimate (`GET /api/tokens/{id}`)
-- Staff queue actions (`POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
+- Staff queue actions (`GET /api/services/{id}/queue`, `POST /api/services/{id}/call-next` using `FOR UPDATE SKIP LOCKED`, and `PATCH /api/tokens/{id}` for `SERVING -> COMPLETED | SKIPPED`)
 - Mobile-friendly customer React UI (`/`, `/register`, `/login`, `/join/:serviceId`, `/token/:id`) with Vite `/api` proxy to `http://localhost:8083`, `sessionStorage` Bearer JWT, `401` return-to-page redirect, `409` duplicate-queue message, and 5-second token polling
+- Staff dashboard UI (`/staff`, restricted to `STAFF`, with automatic staff redirect on login, service selector, Call Next / Complete / Skip actions, 5-second queue polling, and a `/join/:serviceId` QR code via `qrcode.react`)
 - GitHub Actions CI pipeline for backend verification and frontend build
 
 ## Planned Features
-- Staff dashboard UI
-- QR code generation
 - Deployment
 
 ## API Endpoints
@@ -31,7 +30,8 @@ Virtual queue application. Customers join a queue via link or QR code, get a tok
 | `GET` | `/api/services` | Authenticated | List available service counters |
 | `POST` | `/api/tokens` | Authenticated | Join a service queue (`serviceId`), issuing a `WAITING` token |
 | `GET` | `/api/tokens/{id}` | Owner only | View token number, status, people ahead, and estimated wait |
-| `POST` | `/api/services/{id}/call-next` | `STAFF` | Call the lowest-numbered `WAITING` token (`FOR UPDATE SKIP LOCKED`) |
+| `GET` | `/api/services/{id}/queue` | `STAFF` | View current `SERVING` tokens and `WAITING` count for a service |
+| `POST` | `/api/services/{id}/call-next` | `STAFF` | Call the lowest-numbered `WAITING` token (`409` if one is already `SERVING`) |
 | `PATCH` | `/api/tokens/{id}` | `STAFF` | Transition a `SERVING` token to `COMPLETED` or `SKIPPED` (`409` otherwise) |
 
 ## Local Setup

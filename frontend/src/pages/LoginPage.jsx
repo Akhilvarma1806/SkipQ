@@ -27,7 +27,11 @@ export default function LoginPage({ onAuthChange }) {
       })
       setAuth(data.token, data.user)
       onAuthChange?.()
-      navigate(from, { replace: true })
+      const destination =
+        data.user?.role === 'STAFF'
+          ? (from !== '/' ? from : '/staff')
+          : from
+      navigate(destination, { replace: true })
     } catch (err) {
       setError(err.message || 'Sign in failed.')
     } finally {

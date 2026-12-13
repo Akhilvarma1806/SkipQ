@@ -7,6 +7,7 @@ import HomePage from './pages/HomePage.jsx'
 import JoinQueuePage from './pages/JoinQueuePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import StaffDashboardPage from './pages/StaffDashboardPage.jsx'
 import TokenStatusPage from './pages/TokenStatusPage.jsx'
 
 export default function App() {
@@ -40,6 +41,11 @@ export default function App() {
         <nav className="nav-actions">
           {user ? (
             <>
+              {user.role === 'STAFF' && (
+                <Link className="nav-link" to="/staff">
+                  Staff
+                </Link>
+              )}
               <span className="user-pill">{user.name}</span>
               <button type="button" className="btn btn-secondary btn-small" onClick={handleLogout}>
                 Sign Out
@@ -65,6 +71,18 @@ export default function App() {
           <Route path="/login" element={<LoginPage onAuthChange={() => setUser(getUser())} />} />
           <Route path="/join/:serviceId" element={<JoinQueuePage />} />
           <Route path="/token/:id" element={<TokenStatusPage />} />
+          <Route
+            path="/staff"
+            element={
+              !user ? (
+                <Navigate to="/login" replace state={{ from: '/staff' }} />
+              ) : user.role === 'STAFF' ? (
+                <StaffDashboardPage />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

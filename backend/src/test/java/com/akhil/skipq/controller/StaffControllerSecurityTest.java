@@ -2,6 +2,7 @@ package com.akhil.skipq.controller;
 
 import com.akhil.skipq.config.SecurityConfig;
 import com.akhil.skipq.dto.CallNextResponse;
+import com.akhil.skipq.dto.ServiceQueueResponse;
 import com.akhil.skipq.dto.TokenResponse;
 import com.akhil.skipq.entity.Role;
 import com.akhil.skipq.entity.TokenStatus;
@@ -22,8 +23,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -80,13 +83,21 @@ class StaffControllerSecurityTest {
     }
 
     @Test
-    void callNextReturnsNotFoundForUnknownService() throws Exception {
+    void callNextReturnsNotFoundForUnknownServiceAndConflictWhenAlreadyServing() throws Exception {
         when(tokenService.callNext(999L)).thenThrow(new ResourceNotFoundException("Service not found"));
 
         mockMvc.perform(post("/api/services/999/call-next")
                         .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Service not found"));
+
+        when(tokenService.callNext(1L))
+                .thenThrow(new InvalidTokenStateException("A token is already being served for this service"));
+
+        mockMvc.perform(post("/api/services/1/call-next")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("A token is already being served for this service"));
     }
 
     @Test
@@ -140,6 +151,39 @@ class StaffControllerSecurityTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.status").exists());
+    }
+
+    @Test
+    void getServiceQueueRequiresStaffRoleAndReturnsQueueSnapshot() throws Exception {
+        mockMvc.perform(get("/api/services/1/queue"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/services/1/queue")
+                        .header("Authorization", "Bearer " + jwtFor(10L, Role.CUSTOMER)))
+                .andExpect(status().isForbidden());
+
+        TokenResponse serving = new TokenResponse(
+                5L, 1L, "General Consultation", 1, TokenStatus.SERVING, 0L, 0L,
+                Instant.now(), Instant.now(), null
+        );
+        when(tokenService.getServiceQueue(1L)).thenReturn(
+                new ServiceQueueResponse(1L, "General Consultation", List.of(serving), 3L)
+        );
+
+        mockMvc.perform(get("/api/services/1/queue")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serviceId").value(1))
+                .andExpect(jsonPath("$.waitingCount").value(3))
+                .andExpect(jsonPath("$.servingTokens[0].tokenNumber").value(1))
+                .andExpect(jsonPath("$.servingTokens[0].status").value("SERVING"));
+
+        when(tokenService.getServiceQueue(999L)).thenThrow(new ResourceNotFoundException("Service not found"));
+
+        mockMvc.perform(get("/api/services/999/queue")
+                        .header("Authorization", "Bearer " + jwtFor(20L, Role.STAFF)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Service not found"));
     }
 
     private String jwtFor(Long id, Role role) {

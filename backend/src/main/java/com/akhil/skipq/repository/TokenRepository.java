@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -24,6 +25,16 @@ public interface TokenRepository extends JpaRepository<Token, Long> {
             Long serviceId,
             TokenStatus status,
             Integer tokenNumber
+    );
+
+    long countByServiceCounterIdAndStatus(Long serviceId, TokenStatus status);
+
+    boolean existsByServiceCounterIdAndStatus(Long serviceId, TokenStatus status);
+
+    @EntityGraph(attributePaths = {"serviceCounter", "user"})
+    List<Token> findByServiceCounterIdAndStatusOrderByCalledAtAscTokenNumberAsc(
+            Long serviceId,
+            TokenStatus status
     );
 
     @EntityGraph(attributePaths = {"serviceCounter", "user"})
